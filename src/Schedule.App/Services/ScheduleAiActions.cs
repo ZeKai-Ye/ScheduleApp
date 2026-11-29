@@ -48,7 +48,10 @@ public sealed class ScheduleAiActions : IAiActions
 
             if (!string.IsNullOrWhiteSpace(query.Keyword) && !MatchesKeyword(item, query.Keyword!)) continue;
 
-            var occurrences = OccurrenceCalculator.ExpandWithOverrides(item, from, to);
+            // 区间是左闭右开（显示为 to - 1 分钟），正好落在 to 上的那一次不算
+            var occurrences = OccurrenceCalculator.ExpandWithOverrides(item, from, to)
+                .Where(o => o.Start < to)
+                .ToList();
             if (occurrences.Count == 0) continue;
 
             var head = occurrences.OrderBy(o => o.Start).First();
@@ -190,7 +193,14 @@ public sealed class ScheduleAiActions : IAiActions
             if (item.AllDay)
             {
                 item.Start = item.Start.Date;
-                if (item.End.HasValue) item.End = item.End.Value.Date.AddDays(1);
+
+                // 全天日程的结束是「次日 0 点」（不含）：已经落在 0 点上的结束时间不能再往后推一天，
+                // 否则对本来就是全天的日程再设一次「全天」会让它凭空多出一天
+                if (item.End.HasValue)
+                {
+                    var end = item.End.Value;
+                    item.End = end.TimeOfDay == TimeSpan.Zero && end.Date > item.Start ? end.Date : end.Date.AddDays(1);
+                }
             }
 
             notes.Add(Loc.T("全天", "All day"));
@@ -431,7 +441,7 @@ public sealed class ScheduleAiActions : IAiActions
     public AiToolResult AppInfo() => Invoke(() =>
     {
         var items = _context.Repository.Snapshot();
-        var today = items.Count(i => OccurrenceCalculator.ExpandWithOverrides(i, DateTime.Today, DateTime.Today.AddDays(1)).Count > 0);
+        var today = items.Count(i => OccurrenceCalculator.ExpandWithOverrides(i, DateTime.Today, DateTime.Today.AddDays(1).AddTicks(-1)).Count > 0);
 
         var payload = new JsonObject
         {

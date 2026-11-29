@@ -35,6 +35,9 @@ public static class ReminderPlanner
 
             foreach (var occurrence in OccurrenceCalculator.ExpandWithOverrides(item, windowStart, windowEnd))
             {
+                // 「仅本次」标成已完成 / 已取消的那一次不再提醒
+                if (!IsRemindable(occurrence)) continue;
+
                 foreach (var plan in occurrence.Reminders)
                 {
                     if (plan.FireAt <= fromExclusive || plan.FireAt > toInclusive) continue;
@@ -78,6 +81,8 @@ public static class ReminderPlanner
 
             foreach (var occurrence in OccurrenceCalculator.ExpandWithOverrides(item, from, until))
             {
+                if (!IsRemindable(occurrence)) continue;
+
                 foreach (var plan in occurrence.Reminders)
                 {
                     if (plan.FireAt <= now) continue;
@@ -120,6 +125,8 @@ public static class ReminderPlanner
 
             foreach (var occurrence in OccurrenceCalculator.ExpandWithOverrides(item, from, until))
             {
+                if (!IsRemindable(occurrence)) continue;
+
                 foreach (var plan in occurrence.Reminders)
                 {
                     if (plan.FireAt <= now) continue;
@@ -135,6 +142,10 @@ public static class ReminderPlanner
             .Take(Math.Max(1, count))
             .ToList();
     }
+
+    /// <summary>这一次发生是否还需要提醒：系列整体是待办，且「仅本次」没有把它标成已完成 / 已取消。</summary>
+    private static bool IsRemindable(ScheduleOccurrence occurrence)
+        => occurrence.Item.Status == ItemStatus.Pending;
 
     /// <summary>标记某个档位已经提醒过（写入的是系列本体，改期后的本次同样按新时间记录）。</summary>
     public static void MarkFired(ScheduleItem item, DueReminder due, DateTime? firedAt = null)

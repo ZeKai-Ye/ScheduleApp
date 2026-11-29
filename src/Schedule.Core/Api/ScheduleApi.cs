@@ -619,42 +619,50 @@ public sealed class ScheduleApi
     private object OccurrenceList(List<ScheduleItem> items, DateTime from, DateTime to, int limit, DateTime now)
     {
         var settings = _settings.Current;
-        var list = new List<object>();
 
+        // 用 ExpandWithOverrides：被改期到区间内的那一次要补上，改期到区间外的要剔除；
+        // 先按时间排好序再截断，否则 limit 会按日程的存储顺序而不是时间先后截掉结果。
+        var occurrences = new List<ScheduleOccurrence>();
         foreach (var item in items)
         {
             if (item.Status != ItemStatus.Pending) continue;
+            occurrences.AddRange(OccurrenceCalculator.ExpandWithOverrides(item, from, to));
+        }
 
-            foreach (var occurrence in OccurrenceCalculator.Expand(item, from, to))
+        occurrences.Sort(static (a, b) => a.Start.CompareTo(b.Start));
+
+        var list = new List<object>();
+        foreach (var occurrence in occurrences.Take(limit))
+        {
+            // shown：套用了「仅本次」修改后的有效内容；series：系列本体（id / 重复规则 / 提醒去重）
+            var shown = occurrence.Item;
+            var series = occurrence.Series;
+
+            list.Add(new
             {
-                list.Add(new
+                itemId = series.Id,
+                title = shown.Title,
+                start = occurrence.Start,
+                end = occurrence.End,
+                originalStart = occurrence.SeriesStart,
+                isOverride = occurrence.IsOverride,
+                allDay = shown.AllDay,
+                category = shown.Category,
+                resolvedColor = EventColors.Resolve(shown, settings.CategoryColors),
+                status = shown.Status,
+                repeatDescription = DescribeRepeat(series),
+                reminders = occurrence.Reminders.Select(p => new
                 {
-                    itemId = item.Id,
-                    title = item.Title,
-                    start = occurrence.Start,
-                    end = occurrence.End,
-                    allDay = item.AllDay,
-                    category = item.Category,
-                    resolvedColor = EventColors.Resolve(item, settings.CategoryColors),
-                    status = item.Status,
-                    repeatDescription = DescribeRepeat(item),
-                    reminders = occurrence.Reminders.Select(p => new
-                    {
-                        offsetMinutes = p.OffsetMinutes,
-                        offsetText = p.OffsetText,
-                        fireAt = p.FireAt,
-                        voiceSource = item.DescribeVoiceSource(p.OffsetMinutes, settings),
-                        voiceTemplate = item.ResolveVoiceTemplate(p.OffsetMinutes, settings),
-                        voiceText = RenderVoice(item, p, now),
-                        soundFile = item.ResolveSoundFile(p.OffsetMinutes, settings),
-                        alreadyFired = ReminderPlanner.AlreadyFired(item, occurrence.Start, p),
-                    }).ToList(),
-                });
-
-                if (list.Count >= limit) break;
-            }
-
-            if (list.Count >= limit) break;
+                    offsetMinutes = p.OffsetMinutes,
+                    offsetText = p.OffsetText,
+                    fireAt = p.FireAt,
+                    voiceSource = shown.DescribeVoiceSource(p.OffsetMinutes, settings),
+                    voiceTemplate = shown.ResolveVoiceTemplate(p.OffsetMinutes, settings),
+                    voiceText = RenderVoice(shown, p, now, occurrence.Start),
+                    soundFile = shown.ResolveSoundFile(p.OffsetMinutes, settings),
+                    alreadyFired = ReminderPlanner.AlreadyFired(series, occurrence.Start, p),
+                }).ToList(),
+            });
         }
 
         return new { count = list.Count, from, to, limit, occurrences = list };
@@ -683,7 +691,7 @@ public sealed class ScheduleApi
                     offsetMinutes = reminder.Plan.OffsetMinutes,
                     offsetText = reminder.Plan.OffsetText,
                     fireAt = reminder.FireAt,
-                    voiceText = RenderVoice(reminder.Item, reminder.Plan, now),
+                    voiceText = RenderVoice(reminder.Item, reminder.Plan, now, reminder.Occurrence.Start),
                 });
 
                 if (result.Count >= limit) break;
@@ -1211,12 +1219,13 @@ public sealed class ScheduleApi
         };
     }
 
-    private string RenderVoice(ScheduleItem item, ReminderPlan? plan, DateTime now)
+    /// <param name="occurrenceStart">这一次发生的开始时间；重复日程必须传，否则播报里的日期 / 倒计时会按系列首次计算。</param>
+    private string RenderVoice(ScheduleItem item, ReminderPlan? plan, DateTime now, DateTime? occurrenceStart = null)
     {
         var settings = _settings.Current;
         var offset = plan?.OffsetMinutes ?? 0;
         var template = item.ResolveVoiceTemplate(offset, settings);
-        var start = item.Start;
+        var start = occurrenceStart ?? item.Start;
 
         return VoiceTemplate.Render(template, item, start, now, offset);
     }

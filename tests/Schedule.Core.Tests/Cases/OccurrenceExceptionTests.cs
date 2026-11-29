@@ -119,6 +119,39 @@ public static class OccurrenceExceptionTests
                 TestRunner.Check(bad.StartsWith("422|", StringComparison.Ordinal), "非重复日程返回 422");
             }
 
+            // limit 要按时间先后截断，而不是按日程的存储顺序（「单次」建得晚，但时间最早）
+            var limited = Send("GET", "/api/occurrences?from=2025-06-03&to=2025-07-01&limit=1");
+            using (var document = JsonDocument.Parse(limited[(limited.IndexOf('|') + 1)..]))
+            {
+                var occurrences = document.RootElement.GetProperty("occurrences");
+                TestRunner.Equal(1, occurrences.GetArrayLength(), "limit=1 只返回一条");
+                TestRunner.Equal("2025-06-03T09:00:00", occurrences[0].GetProperty("start").GetString(), "limit 截断保留时间最早的一条");
+            }
+
+            // 跨周改期：6/23 → 7/2。原始那一周查不到它，新时间那一周能查到，且标记为本次例外
+            var crossWeek = Send("POST", "/api/items/" + id + "/occurrence",
+                """{ "originalStart": "2025-06-23 10:00", "newStart": "2025-07-02 15:00", "newEnd": "2025-07-02 16:00" }""");
+            TestRunner.Check(crossWeek.StartsWith("200|", StringComparison.Ordinal), "跨周改期返回 200");
+
+            var originalWeek = Send("GET", "/api/occurrences?from=2025-06-22&to=2025-06-29&q=接口系列");
+            using (var document = JsonDocument.Parse(originalWeek[(originalWeek.IndexOf('|') + 1)..]))
+            {
+                var occurrences = document.RootElement.GetProperty("occurrences");
+                TestRunner.Equal(0, occurrences.GetArrayLength(), "改期到区间外的那一次不再出现在原来那一周");
+            }
+
+            var targetWeek = Send("GET", "/api/occurrences?from=2025-06-29&to=2025-07-06&q=接口系列");
+            using (var document = JsonDocument.Parse(targetWeek[(targetWeek.IndexOf('|') + 1)..]))
+            {
+                var moved = document.RootElement.GetProperty("occurrences").EnumerateArray()
+                    .Where(o => o.GetProperty("start").GetString() == "2025-07-02T15:00:00")
+                    .ToList();
+                TestRunner.Equal(1, moved.Count, "改期到区间内的那一次被补进接口结果");
+                TestRunner.Check(moved.Count == 1 && moved[0].GetProperty("isOverride").GetBoolean(), "接口标出这是本次例外");
+                TestRunner.Check(moved.Count == 1 && moved[0].GetProperty("originalStart").GetString() == "2025-06-23T10:00:00",
+                    "接口返回原始开始时间");
+            }
+
             var missing = Send("POST", "/api/items/" + id + "/occurrence/delete", """{ "occurrenceStart": "2025-06-05 10:00" }""");
             TestRunner.Check(missing.StartsWith("404|", StringComparison.Ordinal), "不存在的那一次返回 404");
 

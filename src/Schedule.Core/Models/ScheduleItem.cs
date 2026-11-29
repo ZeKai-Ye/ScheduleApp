@@ -185,6 +185,27 @@ public sealed class ScheduleItem
         OccurrenceOverrides.Sort((a, b) => a.OriginalStart.CompareTo(b.OriginalStart));
     }
 
+    /// <summary>
+    /// 「整个系列」改期：用户拖动 / 改期的是**某一次**发生（不一定是首次），
+    /// 偏移量必须按这一次当前显示的开始时间算，再把整个系列平移同样的时间差。
+    /// 若按系列首次的开始时间算，改第 3 周的那一次会让整个系列一下子跳走两周多。
+    /// </summary>
+    /// <param name="occurrenceStart">被操作的那一次在系列中的原始开始时间。</param>
+    /// <param name="newStart">这一次的新开始时间。</param>
+    /// <param name="newEnd">这一次的新结束时间；为空表示沿用原时长。</param>
+    public void RescheduleSeries(DateTime occurrenceStart, DateTime newStart, DateTime? newEnd)
+    {
+        // 这一次若已经单独改过期，用户看到并拖动的是改期后的时间
+        var currentStart = FindOverride(occurrenceStart)?.NewStart ?? occurrenceStart;
+
+        Shift(newStart - currentStart);
+
+        if (newEnd.HasValue && newEnd.Value >= newStart)
+        {
+            End = Start + (newEnd.Value - newStart);
+        }
+    }
+
     /// <summary>撤销某一次发生的全部例外。</summary>
     public bool ClearOccurrenceEdit(DateTime occurrenceStart)
     {

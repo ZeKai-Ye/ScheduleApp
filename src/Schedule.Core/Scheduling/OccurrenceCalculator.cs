@@ -65,11 +65,16 @@ public static class OccurrenceCalculator
     /// 原因：展开是按**原始**开始时间枚举的，一次 6/9 的发生被改到 6/16 后，
     /// 查询 6/16 那一周的窗口时它并不在枚举范围内，必须单独补进来，
     /// 否则改期后的提醒与日历显示都会凭空消失。
+    /// 反过来，原始时间在区间内、却被改期到区间**外**的那一次也会被剔除——
+    /// 返回结果里每一项的 <see cref="ScheduleOccurrence.Start"/> 都落在 [fromInclusive, toInclusive] 内。
     /// </summary>
     public static List<ScheduleOccurrence> ExpandWithOverrides(ScheduleItem item, DateTime fromInclusive, DateTime toInclusive)
     {
         var result = Expand(item, fromInclusive, toInclusive);
         if (item.OccurrenceOverrides.Count == 0) return result;
+
+        // 被改期到窗口外的那一次不属于这个窗口（它会在自己新时间所在的窗口里被补上）
+        result.RemoveAll(o => o.Start < fromInclusive || o.Start > toInclusive);
 
         var seen = new HashSet<DateTime>();
         foreach (var occurrence in result) seen.Add(occurrence.SeriesStart);
@@ -220,8 +225,10 @@ public static class OccurrenceCalculator
 
             case RepeatKind.Weekdays:
             {
-                var cursor = item.Start;
-                var remaining = index;
+                // 第 0 次就是基准时间本身；之后的每一次是基准时间**之后**的第 index 个工作日。
+                // 从基准的次日开始数：基准落在周末时也不会漏掉紧接着的那个周一。
+                var cursor = item.Start.AddDays(1);
+                var remaining = index - 1;
                 var guard = 0;
 
                 while (guard++ <= MaxOccurrencesPerItem * 2)

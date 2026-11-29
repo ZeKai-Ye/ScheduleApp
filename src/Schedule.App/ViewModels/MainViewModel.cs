@@ -781,15 +781,8 @@ public sealed class MainViewModel : ObservableObject
         // 无意义的例外数据，之后在编辑窗口里保存就会被校验拦下（"非重复日程不应带有「仅本次」例外"）。
         if (wholeSeries || item.Repeat == RepeatKind.None)
         {
-            // 整体平移：按原开始时间算偏移量，例外键一起跟着走
-            item.Shift(newStart - item.Start);
-
-            if (newEnd.HasValue)
-            {
-                item.End = item.Start.Date == newEnd.Value.Date
-                    ? newEnd
-                    : item.Start + (newEnd.Value - newStart);
-            }
+            // 整体平移：偏移量按「被拖动的这一次」算（而不是系列首次），例外键一起跟着走
+            item.RescheduleSeries(occurrenceStart, newStart, newEnd);
         }
         else
         {

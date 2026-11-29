@@ -182,7 +182,9 @@ curl -s -X POST -H "$H" -H "Content-Type: application/json" \
   "$BASE/api/items/$ID/occurrence/restore" -d '{"occurrenceStart":"2025-06-16 10:00"}'
 ```
 
-- `GET /api/occurrences` 返回项里的 `start` 就是改期后的实际时间
+- `GET /api/occurrences` 返回项里的 `start` 就是改期后的实际时间；`originalStart` 是它在系列中的原始时间，
+  `isOverride` 为 true 表示这一次带有「仅本次」修改（标题 / 分类等字段也已套用修改）。
+  结果按 `start` 升序排列，`limit` 截断保留时间最早的那几条
 - 日程对象的 `excludedOccurrences`（被删的那几次）与 `occurrenceOverrides`（被改的那几次）可直接读，
   也可用 `PATCH /api/items/{id}` 整体替换
 - 非重复日程调用这些端点返回 **422**；时间点不是该系列的发生返回 **404**

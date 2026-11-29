@@ -38,6 +38,7 @@ public static class TestRunner
         Run("流式输出", StreamingTests.Run);
         Run("双语与本地化", LocalizationTests.Run);
         Run("存储与持久化", StorageTests.Run);
+        Run("回归修复", RegressionTests.Run);
 
         stopwatch.Stop();
 
